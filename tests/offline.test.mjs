@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { menuDocument } from './menu-dom.mjs';
+import { menuDocument, mockFullscreen } from './menu-dom.mjs';
 import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,30 @@ const verifySnapshot = process.env.TEST_PRESERVATION === '1';
 const offlineExists = existsSync(entry);
 const skipSnapshot = !verifySnapshot || !offlineExists;
 const hostedHTML = readFileSync(hostedEntry, 'utf8');
+
+function checkSharePreview(html, page) {
+  const head = html.split('</head>')[0];
+  const tags = Object.fromEntries(Array.from(
+    head.matchAll(/<meta (?:property|name)="([^"]+)"\s+content="([^"]*)"/g),
+    ([, key, value]) => [key, value]));
+  for (const key of ['og:title', 'og:description', 'og:image:alt']) assert.ok(tags[key]?.trim(), key);
+  assert.equal(tags['og:type'], 'website');
+  assert.equal(tags['og:url'], 'https://mathstorm.homerow.club/');
+  assert.ok(head.includes(`<link rel="canonical" href="${tags['og:url']}">`));
+  assert.equal(tags['og:image'], 'https://mathstorm.homerow.club/web/treasure-mathstorm.jpg');
+  assert.equal(tags['og:image:type'], 'image/jpeg');
+  assert.equal(tags['og:image:width'], '1200');
+  assert.equal(tags['og:image:height'], '630');
+  assert.equal(tags['twitter:card'], 'summary_large_image');
+  assert.equal(tags['twitter:title'], tags['og:title']);
+  assert.equal(tags['twitter:description'], tags['og:description']);
+  assert.equal(tags['twitter:image'], tags['og:image']);
+  assert.equal(tags['twitter:image:alt'], tags['og:image:alt']);
+  const path = new URL(tags['og:image']).pathname.slice(1);
+  const jpeg = readFileSync(new URL(path, page));
+  assert.equal(jpeg.readUInt16BE(0), 0xffd8);
+  assert.ok(jpeg.equals(readFileSync(new URL(path, hostedEntry))));
+}
 
 test('hosted entry points to the separate static game files', () => {
   const template = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
@@ -58,7 +82,7 @@ const compressed = mode.startsWith('gzip');
 const optimized = mode === 'gzip-mp3';
 test((offline ? 'TreasureMathstorm.html boots offline' :
     'index.html boots from separate ' + (compressed ? 'gzip' : 'raw') + ' assets' + (optimized ? ' with optimized music' : '')) +
-    ' and accepts scaled input and commands from all four menus', {skip: offline && skipSnapshot}, async t => {
+    ' and accepts scaled input and menu commands', {skip: offline && skipSnapshot}, async t => {
   const { runInNewContext } = await import('node:vm');
   let page = offline ? entry : hostedEntry;
   if (compressed) {
@@ -93,6 +117,7 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
     }
   }
   const html = readFileSync(page, 'utf8');
+  if (!offline) checkSharePreview(html, page);
   const chunks = new Map();
   const assets = /<script type="application\/octet-stream" id="([^"]+)">([^<]+)<\/script>/g;
   for (const [, id, textContent] of html.matchAll(assets)) chunks.set(id, { textContent });
@@ -107,6 +132,7 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
     },
   };
   const { doc, stage, canvas, press, choose } = menuDocument(display);
+  if (!offline) mockFullscreen(doc, stage);
   const launcher = doc.createElement('div');
   const assetStatus = {hidden: true};
   doc.getElementById = id => chunks.get(id);
@@ -294,8 +320,19 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
   doc.defaultView.dispatch('pagehide');
   assert.equal(local.has(saveKey), false, 'sign-in must not save an unconfirmed name');
   await click(280, 370); // Start Game
+  // Keep the frozen offline snapshot on its original four-menu path.
+  if (!offline) {
+    choose('v', 'e');
+    assert.equal(doc.fullscreenElement, doc.documentElement);
+  }
   doc.width = 874.25;
   await click(111, 423); // Continue in the resized game
+  if (!offline) {
+    doc.dispatch('keydown', {key: 'Escape'});
+    doc.dispatch('keyup', {key: 'Escape'});
+    assert.equal(doc.fullscreenElement, null);
+    doc.width = 960;
+  }
 
   await advance(125); // two seconds of active play, without a page event
   assert.ok(writes > 0, 'the periodic save should already be in storage');

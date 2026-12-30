@@ -119,3 +119,22 @@ export function menuDocument(display) {
   }
   return { doc, stage, canvas, press, choose };
 }
+
+export function mockFullscreen(doc, stage, {supported = true, denied = false} = {}) {
+  doc.documentElement = doc.createElement('html');
+  doc.documentElement.append(stage);
+  doc.fullscreenElement = null;
+  doc.fullscreenEnabled = supported;
+  function change(element) {
+    doc.fullscreenElement = element;
+    doc.dispatch('fullscreenchange');
+  }
+  if (supported) {
+    doc.documentElement.requestFullscreen = async () => {
+      if (denied) throw new Error('Denied');
+      change(doc.documentElement);
+    };
+    doc.exitFullscreen = async () => change(null);
+  }
+  return change;
+}

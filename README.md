@@ -17,6 +17,8 @@ The offline preservation snapshot is named `TreasureMathstorm.html` (about 68.2 
 3. Use the mouse and keyboard. Follow Chirp's hints or open **Help** for instructions specific to the current activity.
 4. You can refresh or close the tab without using **File → Exit**. To resume, select the same player at **Sign-In** and click **Start Game**.
 
+On the web, choose **View → Enter Fullscreen** to fill the screen. Press **Escape** or choose **View → Exit Fullscreen** to return. The command is disabled when the browser does not support fullscreen or blocks it for the page.
+
 The original 640 × 480 picture scales to fit the viewport at 4:3. The menu bar sits above the playfield. The game keeps all 640 × 480 logical coordinates at every scale, so it can use its original hit areas and dragging behavior. Dedicated mobile controls are still open for design.
 
 ### Saving and resuming
@@ -94,7 +96,7 @@ The generated code preserves the original memory layout, branches, random number
 | Graphics | [`web/display.js`](web/display.js) implements the WinG calls the game uses. It presents 8-bit indexed bitmaps, palette changes and updated 16 × 16 tiles on a canvas. Five cursors come from the executable's masks and hotspots. |
 | Audio | [`web/audio.js`](web/audio.js) implements the Miles sample and stream calls using Web Audio. It handles PCM effects, concatenated speech, looping and the original double-buffered music streams. Six standalone WAV files accompany the archives. |
 | Movies | [`web/movies.js`](web/movies.js) decodes all five Smacker 2 clips into the game's indexed bitmap. It handles palettes, compressed video blocks, audio tracks, timing and skips. Playback follows the audio clock when available. |
-| Menus and dialogs | [`web/menus.js`](web/menus.js) and [`web/dialogs.js`](web/dialogs.js) read the Windows menu, shortcut and dialog resources. Browser controls send commands back to the translated window and dialog procedures. Only a window blur dismisses the menu on focus loss, so moving from a heading to a command preserves the click. |
+| Menus and dialogs | [`web/menus.js`](web/menus.js) and [`web/dialogs.js`](web/dialogs.js) read the Windows menu, shortcut and dialog resources. The original commands go to the translated window and dialog procedures. The web-only View menu controls browser fullscreen and keeps the original menu positions intact for the game. Only a window blur dismisses the menu on focus loss, so moving from a heading to a command preserves the click. |
 | Help | The Help converter reads WinHelp directories, topic records and embedded bitmap illustrations. [`web/help.js`](web/help.js) displays 40 titled topics, 92 illustrations, 84 links and 26 numeric contexts. Windows provided **How to Use Help** separately, so this topic has a short browser-specific guide. |
 | Files and saves | [`web/files.js`](web/files.js) gives the game read-only CD files and a writable virtual save file. The original save routines write an 8-byte `TL&C` header and 2,564 bytes per player. Browser storage holds the base64 file under `mathstorm:SAVEGAME.TLC` and settings under `mathstorm:TMSCD.INI`. |
 
@@ -158,7 +160,7 @@ node --test --test-name-pattern 'hosted entry|index.html boots' tests/offline.te
 
 | Test area | Evidence |
 | --- | --- |
-| Web distribution | The hosted HTML references separate assets. The modular entry starts with both raw development resources and staged gzip resources using simulated browser APIs, accepts keyboard and scaled pointer input, exercises all 18 menu commands, and saves a player on exit. The staging test reconstructs each chunked file exactly and checks that initial Play needs less than 2 MiB of game data and requests no ending movies. Simulated browser events check periodic autosave, tab hiding and page departure. |
+| Web distribution | The hosted HTML references separate assets. The modular entry starts with both raw development resources and staged gzip resources using simulated browser APIs, accepts keyboard and scaled pointer input, exercises the 18 original menu commands and fullscreen controls, and saves a player on exit. The staging test reconstructs each chunked file exactly and checks that initial Play needs less than 2 MiB of game data and requests no ending movies. Simulated browser events check periodic autosave, tab hiding and page departure. |
 | Optimized music | Tests check the original WAV header, sample count, tail and PCM conversion, and fall back to WAV if the browser cannot decode the MP3 at its original length. The simulated browser checks that optimized music avoids downloading the WAV counterpart. |
 | Deferred reads | Tests check chunk boundaries, end-of-file handling, deduplication, retries and loading a missing movie. The Store route runs with synchronous and deferred assets and matches the same reference save digest. Each ending loads only its selected movie, then retains the expected rank and progress. |
 | Optional preservation snapshot | The standalone file was checked against the original web build. It passed the same boot, input, menu and autosave test with network requests disabled. |
@@ -173,6 +175,8 @@ A separate headless playthrough used regular inputs to climb to the castle and r
 ## GitHub Pages
 
 The production URL is [https://mathstorm.homerow.club/](https://mathstorm.homerow.club/). The root page declares it as the canonical URL. [`pages.yml`](.github/workflows/pages.yml) runs on pushes to `main`, runs [`tools/stage-web.sh`](tools/stage-web.sh) to check the static entry and required resource files, and stages the root `index.html` plus the JavaScript, CSS and individually gzip-compressed resources under `web/` into the Pages upload. It warns when GitHub reports a different host. The workflow uses the checked-in static files, with no dependency installation or disc extraction. The raw files total about 97 MiB. The staged compressed originals total about 52 MiB, plus about 2.94 MiB of optional music MP3s. The initial browser download is much smaller because resources load on demand.
+
+Both HTML entry pages include Open Graph and X card tags. The Pages build serves the [1200 × 630 preview image](web/treasure-mathstorm.jpg), adapted from the original title screen, as a standalone JPEG so link previews work without running the game.
 
 For web updates, test locally and include the changed static files with the source changes. The ISO, analysis output and `TreasureMathstorm.html` stay out of the Pages upload. The workflow run reports the deployment URL.
 

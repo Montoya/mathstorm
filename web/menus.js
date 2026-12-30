@@ -78,6 +78,33 @@ function attachBar(host, menu) {
   const capture = { signal: controller.signal, capture: true };
   let open = null;
 
+  // Fullscreen the page so the toolbar, dialogs and 4:3 stage stay together.
+  const page = doc.documentElement;
+  const enter = page?.requestFullscreen ?? page?.webkitRequestFullscreen;
+  const leave = doc.exitFullscreen ?? doc.webkitExitFullscreen;
+  const fullscreen = () => !!page && (doc.fullscreenElement ?? doc.webkitFullscreenElement) === page;
+  async function toggleFullscreen() {
+    try {
+      if (fullscreen()) await leave.call(doc);
+      else await enter.call(page);
+    } catch (error) {
+      // The browser can deny a request even when the API is available.
+      console.warn('Could not change fullscreen mode.', error);
+    }
+  }
+  const view = {
+    label: '&View',
+    get children() {
+      const active = fullscreen();
+      const allowed = doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled;
+      return [{
+        label: active ? '&Exit Fullscreen\tEsc' : '&Enter Fullscreen',
+        flags: leave && (active || (enter && allowed !== false)) ? 0 : DISABLED,
+        action: toggleFullscreen,
+      }];
+    },
+  };
+
   function button(item, parent) {
     const b = doc.createElement('button');
     b.type = 'button';
@@ -118,7 +145,7 @@ function attachBar(host, menu) {
     open = { root, popup };
     host.menuOpen = true;
     for (const item of items) {
-      if (!item.id) {
+      if (!item.id && !item.action) {
         popup.append(doc.createElement('hr'));
         continue;
       }
@@ -127,14 +154,18 @@ function attachBar(host, menu) {
       b.onclick = () => {
         close();
         host.canvas.focus({ preventScroll: true });
-        host.post(0x111, item.id, 0);
+        // Browser actions must run in the original user gesture.
+        if (item.action) item.action();
+        else host.post(0x111, item.id, 0);
       };
     }
     bar.append(popup);
     popup.style.left = Math.max(0, Math.min(root.offsetLeft, bar.clientWidth - popup.offsetWidth)) + 'px';
   }
 
-  const roots = menu.map(item => {
+  // Insert View before Help only in the DOM. The game addresses its
+  // original menu headings by position, including during scene changes.
+  const roots = [...menu.slice(0, -1), view, menu.at(-1)].map(item => {
     const b = button(item, bar);
     b.setAttribute('aria-haspopup', 'menu');
     b.setAttribute('aria-expanded', 'false');
@@ -154,7 +185,24 @@ function attachBar(host, menu) {
   // Capturing element blur would remove the popup between pointerdown
   // and click as focus moves from a heading to one of its commands.
   doc.defaultView.addEventListener('blur', close, { signal: controller.signal });
+  // Native Escape and browser UI can also end fullscreen independently.
+  doc.addEventListener('fullscreenchange', close, capture);
+  doc.addEventListener('webkitfullscreenchange', close, capture);
+  let consumeEscape = false;
+  doc.addEventListener('keyup', e => {
+    if (e.key !== 'Escape' || !consumeEscape) return;
+    consumeEscape = false;
+    e.stopPropagation();
+  }, capture);
   doc.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && (fullscreen() || (consumeEscape && e.repeat))) {
+      e.preventDefault();
+      e.stopPropagation();
+      consumeEscape = true;
+      close();
+      if (!e.repeat) toggleFullscreen();
+      return;
+    }
     if (!open && (!e.altKey || doc.querySelector('dialog[open]'))) return;
     const key = e.key.toLowerCase();
     const enabled = roots.filter(b => !b.disabled);
