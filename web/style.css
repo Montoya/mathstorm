@@ -1,0 +1,79 @@
+body {
+  background: black;
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: white;
+  font-family: Tahoma, Arial, sans-serif;
+}
+#stage {
+  position: relative;
+  width: min(100vw, 133.33333dvh);
+  aspect-ratio: 4/3;
+  user-select: none;
+}
+#stage.has-menu { width: min(100vw, 128dvh); margin-top: min(3.125vw, 4dvh); }
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  touch-action: none;
+  outline: none;
+}
+#launcher {
+  position: absolute;
+  width: min(100vw, 112dvh);
+  box-sizing: border-box;
+  padding: .38em;
+  font-size: min(2.45vw, 2.744dvh);
+  background: #c0c0c0;
+  color: black;
+  text-align: center;
+  box-shadow: inset 2px 2px #fff, inset -2px -2px #808080;
+  user-select: none;
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  color: white;
+  background: #000080;
+  font-weight: bold;
+  padding: .19em .36em;
+  margin-bottom: .4em;
+}
+.title img { height: 1.25em; image-rendering: pixelated; }
+.cover {
+  overflow: hidden;
+  aspect-ratio: 511/383;
+  border: 2px inset white;
+  cursor: pointer;
+}
+.cover img {
+  display: block;
+  width: 117.417%;
+  transform: translate(-7.66667%, -2.25%);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+#launcher button {
+  appearance: none;
+  font: inherit;
+  margin: .5em auto .16em;
+  padding: .28em 1em;
+  width: 8.5em;
+  background: #c0c0c0;
+  border: .12em solid;
+  border-color: white #222 #222 white;
+  box-shadow: inset -2px -2px gray, 0 0 0 1px black;
+  color: black;
+  cursor: pointer;
+}
+#launcher button:disabled { color: #666; cursor: wait; }
+#launcher button:focus { outline: 1px dotted black; outline-offset: -.38em; }
+#launcher button:active { border-color: #222 white white #222; }
+#launcher output { font-size: .85em; padding: .4em; }

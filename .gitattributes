@@ -1,0 +1,8 @@
+# Resource archives are binary. The HTML entry and JS remain diffable.
+/web/game/*.DAT binary
+/web/game/*.WAV binary
+/web/game/*.SMK binary
+/web/game/*.BMP binary
+/web/game/*.ICO binary
+/web/game/*.bin binary
+/web/game/tms.js linguist-generated=true

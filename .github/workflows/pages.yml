@@ -1,0 +1,43 @@
+name: Deploy Treasure MathStorm to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Stage the static web game
+        run: bash tools/stage-web.sh _site
+
+      - uses: actions/configure-pages@v6
+        id: pages
+
+      - name: Check the Pages custom domain
+        if: steps.pages.outputs.host != 'mathstorm.homerow.club'
+        run: echo "::warning::Check the custom domain in Settings → Pages. Expected mathstorm.homerow.club."
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

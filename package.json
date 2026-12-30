@@ -1,0 +1,12 @@
+{
+  "name": "mathstorm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "python3 tools/build.py",
+    "offline": "python3 tools/offline.py",
+    "start": "python3 -m http.server 8096 --bind 127.0.0.1 --directory web",
+    "test": "node --test tests/*.test.mjs",
+    "test:preservation": "TEST_PRESERVATION=1 node --test tests/offline.test.mjs"
+  }
+}

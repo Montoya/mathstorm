@@ -1,0 +1,14 @@
+# Source disc
+*.[iI][sS][oO]
+/TMSWINCD.ISO
+
+# Local analysis and offline preservation snapshots.
+.work/
+/TreasureMathstorm.html
+/TreasureMathstorm.html.tmp
+/index.html.tmp
+/Treasure-MathStorm.html
+/_site/
+__pycache__/
+.DS_Store
+node_modules/

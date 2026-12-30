@@ -1,0 +1,101 @@
+/* The window frame and controls follow Windows 95's default color scheme.
+   Sizes are in logical 640x480 pixels and scale with the game surface. */
+.win-modal::backdrop { background: transparent; }
+.win-modal[open] {
+  position: fixed;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: none;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  z-index: 20;
+  cursor: default;
+  user-select: none;
+  text-align: left;
+  font: 11px/13px 'MS Sans Serif', Tahoma, Arial, sans-serif;
+  color: black;
+  --raised: inset -1px -1px #000, inset 1px 1px #fff,
+            inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+}
+.win-dialog {
+  background: #c0c0c0;
+  box-shadow: var(--raised);
+  padding: 3px;
+  width: max-content;
+  box-sizing: content-box;
+}
+.win-bar {
+  background: navy;
+  color: white;
+  font-weight: bold;
+  line-height: 18px;
+  padding-left: 3px;
+  height: 18px;
+}
+.win-body { position: relative; margin-top: 1px; }
+.win-dialog button {
+  display: block;
+  cursor: default;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  font: inherit;
+  text-align: center;
+  white-space: nowrap;
+  background: #c0c0c0;
+  box-shadow: var(--raised);
+  color: black;
+}
+.win-dialog button.win-close {
+  float: right;
+  margin: 2px;
+  width: 16px;
+  height: 14px;
+  font: bold 15px/12px Arial, sans-serif;
+}
+.win-dialog button.win-default { border: 1px solid black; }
+.win-dialog button:focus { outline: 1px dotted black; outline-offset: -5px; }
+.win-dialog button:active {
+  box-shadow: inset 1px 1px #000, inset -1px -1px #808080;
+  padding: 2px 0 0 2px;
+}
+.win-label { white-space: pre-wrap; }
+.win-check { display: flex; align-items: center; gap: 4px; cursor: default; }
+.win-check input {
+  margin: 0;
+  appearance: none;
+  outline: none;
+  width: 13px;
+  height: 13px;
+  background: white;
+  box-shadow: inset 1px 1px gray, inset -1px -1px white,
+              inset 2px 2px black, inset -2px -2px #c0c0c0;
+}
+.win-check input[type=radio] { border-radius: 50%; }
+.win-check input[type=radio]:checked { background: radial-gradient(black 2px, white 2.5px); }
+.win-check input[type=checkbox]:checked::after { content: '✔'; color: black; }
+.win-check input:focus + span { outline: 1px dotted black; }
+.win-message { display: flex; align-items: center; gap: 14px; padding: 14px 18px; min-height: 32px; }
+.win-icon {
+  flex: 0 0 30px;
+  height: 30px;
+  text-align: center;
+  color: navy;
+  background: white;
+  font: bold 26px/30px Georgia, serif;
+  border: 1px solid black;
+  border-radius: 50%;
+  box-shadow: 2px 2px gray;
+}
+.win-text { white-space: pre-wrap; max-width: 470px; overflow-wrap: anywhere; }
+.win-buttons { display: flex; gap: 6px; justify-content: center; padding: 0 10px 12px; }
+.win-buttons button { width: 75px; height: 23px; }
