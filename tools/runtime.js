@@ -154,6 +154,22 @@ export function createProgram(host, manifest, imports, framePointer=0) {
   const returns = [];
   const resume = 0x400001;
   function result(value, dest) {
+    if (value?.then) {
+      // Keep the translated stack and return address intact while a read
+      // is in flight. Resume the same import continuation on completion.
+      host.assetPending=host.yield=true;
+      Promise.resolve(value).then(answer=>{
+        host.assetPending=false;
+        // The import completed but the script has not reached its next
+        // idle update. Do not mistake this continuation for a save point.
+        host.yield=false;
+        pc=result(answer,dest);
+      }).catch(error=>{
+        host.assetError=error;
+        host.assetPending=false;
+      });
+      return dest;
+    }
     if (value?.wait) {
       host.paused=host.yield=true;
       host.resumeDialog=choice=>{
@@ -194,6 +210,8 @@ export function createProgram(host, manifest, imports, framePointer=0) {
   return {
     get state() { return {pc,eax,ebx,ecx,edx,esi,edi,esp,ebp}; },
     run(limit=300000) {
+      if (host.assetError) throw host.assetError;
+      if (host.assetPending) return 0;
       host.yield=false;
       let count=0;
       while (count<limit && !host.yield && !host.exited) {

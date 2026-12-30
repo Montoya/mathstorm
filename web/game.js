@@ -11,6 +11,7 @@ import { createProgram } from './game/tms.js';
 export function startGame(options) {
   const host = createHost(options);
   host.referenceStamps = options.referenceStamps;
+  host.loadAsset = options.loadAsset;
   installHelp(host);
   // WinMain seeds the original random number generator from timeGetTime.
   // Tests can replay an exact timeline, including the initial seed.
@@ -21,10 +22,11 @@ export function startGame(options) {
   const program = createProgram(host, options.manifest, imports);
 
   function frame(ticks) {
-    if (host.exited || host.paused || host.menuOpen) return;
+    if (host.assetError) throw host.assetError;
+    if (host.exited || host.paused || host.menuOpen || host.assetPending) return;
     host.ticks = Math.floor(ticks) + bootTime;
     program.run();
-    host.present();
+    if (!host.assetPending) host.present();
   }
   return { host, program, frame, autosave: host.autosave };
 }

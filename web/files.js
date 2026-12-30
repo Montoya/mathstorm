@@ -94,6 +94,10 @@ export function fileImports(host) {
   }
 
   function open(path, access, mode) {
+    if (!bytes(path)) {
+      const pending = host.loadAsset?.(basename(path));
+      if (pending?.then) return pending.then(()=>open(path,access,mode));
+    }
     const exists = !!bytes(path);
     const writable = !!(access & WRITE);
     if (exists && mode === CREATE_NEW) return fail(80, INVALID);
@@ -184,10 +188,13 @@ export function fileImports(host) {
       const f = handles.get(id);
       if (!f) return fail(6);
       const chunk = bytes(f.path).subarray(f.pos, f.pos + count);
-      host.u8.set(chunk, out);
-      f.pos += chunk.length;
-      output(read, chunk.length);
-      return 1;
+      const copy = data => {
+        host.u8.set(data, out);
+        f.pos += data.length;
+        output(read, data.length);
+        return 1;
+      };
+      return chunk?.then ? chunk.then(copy) : copy(chunk);
     },
     WriteFile(id, ptr, count, written, overlapped) {
       output(written, 0);

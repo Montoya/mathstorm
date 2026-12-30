@@ -228,7 +228,10 @@ export function movieImports(host) {
   function SmackOpen(path, flags, extra) {
     const name = host.str(path).split(/[\\/]/).pop().toUpperCase();
     const data = host.files.get(name);
-    if (!data) return 0;
+    if (!data) {
+      const pending = host.loadAsset?.(name);
+      return pending?.then ? pending.then(()=>SmackOpen(path,flags,extra)) : 0;
+    }
     const movie = new Movie(data);
     movie.audio = mixAudio(movie, host.audioContext, flags);
     const p = host.alloc(0x390);

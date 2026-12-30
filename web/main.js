@@ -1,13 +1,16 @@
 import { startGame, bindInput } from './game.js';
 import { request } from './assets.js';
+import { prepareAssets } from './lazy-assets.js';
 
 const launcher = document.querySelector('#launcher');
 const button = launcher.querySelector('button');
 const canvas = document.querySelector('canvas');
 const output = launcher.querySelector('output');
+const assetStatus = document.querySelector('#asset-status');
 
 function fail(error) {
   console.error(error);
+  if (assetStatus) assetStatus.hidden=true;
   launcher.hidden=false;
   output.hidden=false;
   output.textContent=error.message;
@@ -18,10 +21,8 @@ function fail(error) {
 
 async function load() {
   const manifest=await (await request('manifest.json')).json();
-  const files=new Map();
-  await Promise.all([...manifest.files,'image.bin'].map(async name=>{
-    files.set(name,new Uint8Array(await (await request(name)).arrayBuffer()));
-  }));
+  const compressed=document.querySelector?.('meta[name="game-asset-encoding"]')?.content==='gzip';
+  const {files,ensure,preloadSignIn}=await prepareAssets(manifest,compressed);
   button.disabled=false;
   button.textContent='Play';
   button.focus();
@@ -34,8 +35,9 @@ async function load() {
       let storage;
       try { storage=window.localStorage; } catch { /* private browsing */ }
       const {host,program,frame,autosave}=startGame({manifest,files,image:files.get('image.bin'),
-        canvas,audioContext,storage,bootTime:1000+(Date.now()%0x40000000)});
+        canvas,audioContext,storage,loadAsset:ensure,bootTime:1000+(Date.now()%0x40000000)});
       bindInput(host);
+      void preloadSignIn();
       launcher.hidden=true;
       canvas.focus({preventScroll:true});
       let ticks=0, previous, suspended=false, nextSave=0;
@@ -48,7 +50,8 @@ async function load() {
         window.removeEventListener('pagehide',autosave);
       }
       function syncAudio() {
-        const pause=!!(document.hidden || host.paused || host.menuOpen);
+        if (assetStatus) assetStatus.hidden=!host.assetPending;
+        const pause=!!(document.hidden || host.paused || host.menuOpen || host.assetPending);
         if (pause===suspended || host.exited) return;
         suspended=pause;
         previous=undefined;
@@ -57,10 +60,12 @@ async function load() {
       }
       function draw(now) {
         try {
+          if (host.assetError) throw host.assetError;
           syncAudio();
           if (!suspended) {
             ticks+=previous===undefined ? 0 : Math.min(250,now-previous);
             frame(ticks);
+            if (host.assetPending) syncAudio();
             // Backgrounded browsers can stop delivering animation frames.
             // Keep a recent checkpoint even if no final page event arrives.
             if (ticks>=nextSave) {

@@ -1,0 +1,50 @@
+{
+  "1000.WAV": {
+    "file": "music/1000.mp3",
+    "frames": 1011514,
+    "rate": 22050,
+    "header": "UklGRmpvDwBXQVZFZm10IBAAAAABAAEAIlYAACJWAAABAAgAZGF0YTpvDwA=",
+    "tail": "gICAgICAgICAgICA",
+    "sourceSha256": "9beceb3a50c9c275eba7c46fa58b03a17f0dff0bb2418ff99c871d4a5f128cf3"
+  },
+  "1001.WAV": {
+    "file": "music/1001.mp3",
+    "frames": 1617428,
+    "rate": 22050,
+    "header": "UklGRkSuGABXQVZFZm10IBAAAAABAAEAIlYAACJWAAABAAgAZGF0YRSuGAA=",
+    "tail": "gICAgICAgICAgICA",
+    "sourceSha256": "7e22f16fb1a59bd3ad6d143d73d5b6a82f808c608a12415bce3a8f396a7d46aa"
+  },
+  "774.WAV": {
+    "file": "music/774.mp3",
+    "frames": 2389224,
+    "rate": 22050,
+    "header": "UklGRgx1JABXQVZFZm10IBAAAAABAAEAIlYAACJWAAABAAgAZGF0Yeh0JAA=",
+    "tail": "",
+    "sourceSha256": "6c3c950be3766270e5e917a4e43eb0894cb58656683a7b8e5a65e27f77d23570"
+  },
+  "779.WAV": {
+    "file": "music/779.mp3",
+    "frames": 2553027,
+    "rate": 22050,
+    "header": "UklGRuf0JgBXQVZFZm10IBAAAAABAAEAIlYAACJWAAABAAgAZGF0YcP0JgA=",
+    "tail": "",
+    "sourceSha256": "09ec922df3897cbee04d6604e2696655ac5a6b151cb6e3991c2ea418656f34b6"
+  },
+  "786.WAV": {
+    "file": "music/786.mp3",
+    "frames": 3048955,
+    "rate": 22050,
+    "header": "UklGRh+GLgBXQVZFZm10IBAAAAABAAEAIlYAACJWAAABAAgAZGF0YfuFLgA=",
+    "tail": "",
+    "sourceSha256": "5b81d6fa277ee62091fd62a3fac438eda65f10af641886f53224acd631da2278"
+  },
+  "789.WAV": {
+    "file": "music/789.mp3",
+    "frames": 995048,
+    "rate": 22050,
+    "header": "UklGRhgvDwBXQVZFZm10IBAAAAABAAEAIlYAACJWAAABAAgAZGF0YeguDwA=",
+    "tail": "gICAgICAgICAgICA",
+    "sourceSha256": "4cd5da22bbb3ff841decfe87a675b5b2b8df9459179ab3a0d398322c7d8baccf"
+  }
+}

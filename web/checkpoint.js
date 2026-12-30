@@ -91,7 +91,7 @@ const EMPTY_SAVE = Uint8Array.of(0x54, 0x4c, 0x26, 0x43, 0, 0, 0xfc, 0x1a);
 export function checkpoint(host, previous = EMPTY_SAVE) {
   // Only save between updates. Skip unfinished names, transitions, and the
   // descent movie (scene 10) until the game applies its rewards in scene 11.
-  if (host.exited || !host.yield) return null;
+  if (host.exited || host.assetPending || host.assetError || !host.yield) return null;
   const game = host.read(0x448188), scene = host.read(0x44eb3c);
   if (!game || game + 0x2a94 > host.u8.length) return null;
   if (!(scene <= 4 || scene === 11 || scene === 14)) return null;

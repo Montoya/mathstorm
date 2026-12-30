@@ -6,3 +6,4 @@
 /web/game/*.ICO binary
 /web/game/*.bin binary
 /web/game/tms.js linguist-generated=true
+/web/game/music/*.mp3 binary

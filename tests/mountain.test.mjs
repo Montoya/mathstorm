@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { lazyFixture, resumeFrame } from './lazy-fixture.mjs';
 
 const game = new URL('../web/game/', import.meta.url);
 const read = name => readFileSync(new URL(name, game));
 
-test('catch an elf, answer 3 + 1, buy nets and a pick, then reload the Store autosave', {
+for (const lazy of [false,true]) {
+test('catch an elf, answer 3 + 1, buy nets and a pick, then reload the Store autosave' + (lazy ? ' with deferred assets' : ''), {
   skip: !existsSync(new URL('tms.js', game)),
 }, async () => {
   const { startGame } = await import('../web/game.js');
@@ -18,62 +20,64 @@ test('catch an elf, answer 3 + 1, buy nets and a pick, then reload the Store aut
     setItem: (key, value) => local.set(key, value),
     removeItem: key => local.delete(key),
   };
-  const session = () => startGame({ manifest, files, image: read('image.bin'), storage });
-  let { host, frame, autosave } = session();
+  const source=lazy ? lazyFixture(files) : {files};
+  const session = () => startGame({ manifest, ...source, image: read('image.bin'), storage });
+  let active = session();
+  let { host, autosave } = active;
   let tick = 0, held = 0;
-  const advance = to => { while (tick < to) frame(tick++ * 1000 / 60); };
-  function mouse(time, message, x, y) {
-    advance(time);
+  const advance = async to => { while (tick < to) await resumeFrame(active,tick++ * 1000 / 60); };
+  async function mouse(time, message, x, y) {
+    await advance(time);
     if (message === 0x201) held = 1;
     if (message === 0x202) held = 0;
     host.post(message, held, (y << 16) | x);
   }
-  function click(time, x, y) {
-    mouse(time, 0x200, x, y);
-    mouse(time + 2, 0x201, x, y);
-    mouse(time + 5, 0x202, x, y);
+  async function click(time, x, y) {
+    await mouse(time, 0x200, x, y);
+    await mouse(time + 2, 0x201, x, y);
+    await mouse(time + 5, 0x202, x, y);
   }
   function pixel(x, y) {
     const i = 4 * (640 * y + x);
     return Buffer.from(host.framebuffer.subarray(i, i + 3)).toString('hex');
   }
 
-  click(20, 300, 250); // splash
-  click(85, 300, 250); // opening
-  advance(170);
+  await click(20, 300, 250); // splash
+  await click(85, 300, 250); // opening
+  await advance(170);
   for (const letter of 'Pat') {
     const vk = letter.toUpperCase().charCodeAt(0);
     host.post(0x100, vk, 1);
     host.queue.at(-1).input = { ch: letter.charCodeAt(0) };
-    advance(tick + 1);
+    await advance(tick + 1);
     host.post(0x101, vk, 0xc0000001);
-    advance(tick + 2);
+    await advance(tick + 2);
   }
-  click(259, 280, 370); // Start Game
-  click(344, 111, 423); // Continue
-  click(409, 177, 401); // clubhouse door
-  click(514, 110, 420); // Continue
-  function key(code, wait) {
+  await click(259, 280, 370); // Start Game
+  await click(344, 111, 423); // Continue
+  await click(409, 177, 401); // clubhouse door
+  await click(514, 110, 420); // Continue
+  async function key(code, wait) {
     host.post(0x100, code, 1);
     host.queue.at(-1).input = { ch: code };
-    advance(tick + 2);
+    await advance(tick + 2);
     host.post(0x101, code, 0xc0000001);
-    advance(tick + wait);
+    await advance(tick + wait);
   }
-  function skate(duration, wait) {
-    mouse(tick, 0x200, 124, 421);
-    mouse(tick + 2, 0x201, 124, 421);
-    mouse(tick + duration, 0x200, 124, 421);
-    mouse(tick + 2, 0x202, 124, 421);
-    advance(tick + wait);
+  async function skate(duration, wait) {
+    await mouse(tick, 0x200, 124, 421);
+    await mouse(tick + 2, 0x201, 124, 421);
+    await mouse(tick + duration, 0x200, 124, 421);
+    await mouse(tick + 2, 0x202, 124, 421);
+    await advance(tick + wait);
   }
-  function tap(x, y, wait) {
-    click(tick, x, y);
-    advance(tick + wait);
+  async function tap(x, y, wait) {
+    await click(tick, x, y);
+    await advance(tick + wait);
   }
-  function pay(pennies) {
-    for (let i = 0; i < pennies; i++) tap(292, 322, 45);
-    tap(115, 422, 330); // Enter
+  async function pay(pennies) {
+    for (let i = 0; i < pennies; i++) await tap(292, 322, 45);
+    await tap(115, 422, 330); // Enter
   }
 
   // Read the rendered inventory digits, independent of the player record.
@@ -102,27 +106,27 @@ test('catch an elf, answer 3 + 1, buy nets and a pick, then reload the Store aut
   }
 
   const empty = '660060', pick = 'bf6f27';
-  advance(579);
+  await advance(579);
   assert.deepEqual(inventory(), [9, 3, empty]);
-  skate(150, 10);
-  key(32, 130); // Space casts the net
+  await skate(150, 10);
+  await key(32, 130); // Space casts the net
   assert.deepEqual(inventory(), [9, 2, empty]);
-  key(52, 18); // 4
-  key(13, 430); // Enter
+  await key(52, 18); // 4
+  await key(13, 430); // Enter
   assert.deepEqual(inventory(), [12, 2, empty]);
 
-  tap(111, 420, 90); // Continue
-  skate(285, 45);
-  skate(139, 8);
-  tap(175, 400, 150); // enter store
-  tap(113, 423, 110); // dismiss first shop hint
+  await tap(111, 420, 90); // Continue
+  await skate(285, 45);
+  await skate(139, 8);
+  await tap(175, 400, 150); // enter store
+  await tap(113, 423, 110); // dismiss first shop hint
   assert.equal(host.read(0x44eb3c), 0);
-  tap(373, 115, 235); // four nets
-  tap(112, 420, 70); // dismiss payment hint
-  pay(3);
+  await tap(373, 115, 235); // four nets
+  await tap(112, 420, 70); // dismiss payment hint
+  await pay(3);
   assert.deepEqual(inventory(), [9, 6, empty]);
-  tap(455, 117, 130); // Tools
-  pay(6);
+  await tap(455, 117, 130); // Tools
+  await pay(6);
   assert.deepEqual(inventory(), [3, 6, pick]);
 
   // Reference recorded before adding autosave. On this same frame, post
@@ -136,23 +140,30 @@ test('catch an elf, answer 3 + 1, buy nets and a pick, then reload the Store aut
   // Load the stored file into a fresh game before any room transition
   // can write another save. Also verify the original game can keep playing.
   const reopened = session();
-  tap(541, 116, 155); // Leave the Store
+  await tap(541, 116, 155); // Leave the Store
   assert.equal(host.read(0x44eb3c), 14);
   assert.deepEqual(inventory(), [3, 6, pick]);
   assert.ok(!host.exited);
 
   // Discard the live session without File > Exit. The game resumes on the
   // path outside the Store with the same player, position and inventory.
-  ({ host, frame } = reopened);
+  active = reopened;
+  ({ host, autosave } = active);
   tick = held = 0;
-  click(20, 300, 250);
-  click(85, 300, 250);
-  click(190, 274, 365); // Start Game with the saved player
-  advance(370);
+  await click(20, 300, 250);
+  await click(85, 300, 250);
+  await click(190, 274, 365); // Start Game with the saved player
+  await advance(370);
   assert.equal(host.str(host.read(0x448188) + 0x98), 'Pat');
   assert.equal(host.read(0x44eb3c), 14);
   const seeker = host.read(0x4480f8);
   assert.equal(host.read(seeker + 0xd6), 2); // path segment
   assert.equal(host.read(seeker + 0xa6), 367); // horizontal position
   assert.deepEqual(inventory(), [3, 6, pick]);
+  if (lazy) {
+    assert.ok([...source.loaded].some(name=>name.startsWith('TMSSOUND.DAT.part')));
+    assert.ok([...source.loaded].some(name=>name.startsWith('TMSDATA.DAT.part')));
+    assert.ok(!source.loaded.has('CLOSING5.SMK'));
+  }
 });
+}

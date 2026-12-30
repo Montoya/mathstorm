@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { menuDocument } from './menu-dom.mjs';
 import { gunzipSync } from 'node:zlib';
@@ -51,11 +52,12 @@ test('offline snapshot has a self-contained ES module and exact game files', {sk
 
 // Run the packaged entry point, including the browser asset loader. The DOM
 // and audio device are test doubles. Blob, gzip and Response are real.
-for (const mode of ['offline', 'raw', 'gzip']) {
+for (const mode of ['offline', 'raw', 'gzip', 'gzip-mp3']) {
 const offline = mode === 'offline';
-const compressed = mode === 'gzip';
+const compressed = mode.startsWith('gzip');
+const optimized = mode === 'gzip-mp3';
 test((offline ? 'TreasureMathstorm.html boots offline' :
-    'index.html boots from separate ' + (compressed ? 'gzip' : 'raw') + ' assets') +
+    'index.html boots from separate ' + (compressed ? 'gzip' : 'raw') + ' assets' + (optimized ? ' with optimized music' : '')) +
     ' and accepts scaled input and commands from all four menus', {skip: offline && skipSnapshot}, async t => {
   const { runInNewContext } = await import('node:vm');
   let page = offline ? entry : hostedEntry;
@@ -67,6 +69,28 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
     page = pathToFileURL(join(directory, 'index.html'));
     assert.equal(existsSync(new URL('./TreasureMathstorm.html', page)), false);
     assert.equal(existsSync(new URL('./TMSWINCD.ISO', page)), false);
+    const staged = new URL('./web/game/',page);
+    const index=JSON.parse(gunzipSync(readFileSync(new URL('asset-index.json.gz',staged))));
+    for (const [name,length] of Object.entries(index.files)) {
+      const original = readFileSync(new URL('../web/game/'+name,import.meta.url));
+      assert.equal(length,original.length);
+      let offset=0;
+      for (let part=0; offset<length; part++) {
+        const bytes=gunzipSync(readFileSync(new URL(name+'.part'+part+'.gz',staged)));
+        assert.equal(bytes.length,Math.min(index.chunkSize,length-offset));
+        assert.ok(bytes.equals(original.subarray(offset,offset+bytes.length)),name+' part '+part);
+        offset+=bytes.length;
+      }
+      assert.equal(existsSync(new URL(name+'.gz',staged)),false,'no duplicate complete archive');
+    }
+    for (const [name,track] of Object.entries(index.music)) {
+      const original=readFileSync(new URL('../web/game/'+name,import.meta.url));
+      assert.equal(createHash('sha256').update(original).digest('hex'),track.sourceSha256);
+      assert.equal(track.frames,original.readUInt32LE(40));
+      const encoded=gunzipSync(readFileSync(new URL(track.file+'.gz',staged)));
+      assert.ok(encoded.equals(readFileSync(new URL('../web/game/'+track.file,import.meta.url))));
+      assert.ok(encoded.length<original.length/2);
+    }
   }
   const html = readFileSync(page, 'utf8');
   const chunks = new Map();
@@ -84,9 +108,11 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
   };
   const { doc, stage, canvas, press, choose } = menuDocument(display);
   const launcher = doc.createElement('div');
+  const assetStatus = {hidden: true};
   doc.getElementById = id => chunks.get(id);
   doc.querySelector = selector => selector === '#launcher' ? launcher :
     selector === 'canvas' ? canvas :
+    selector === '#asset-status' ? assetStatus :
     selector === 'meta[name="game-asset-encoding"]' ?
       (html.includes('name="game-asset-encoding" content="gzip"') ? {content: 'gzip'} : null) :
     stage.find(el => el.open);
@@ -119,6 +145,7 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
     }
   }
   const requested = new Set();
+  let transferred=0, waits=0;
   const base = offline ? null : new URL(html.match(/<base href="([^"]+)">/)[1], page);
   const globals = {
     document: doc, window: doc.defaultView, AudioContext, AbortController,
@@ -130,9 +157,27 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
       assert.match(path, /^\.\/game\//);
       assert.equal(path.endsWith('.gz'), compressed);
       requested.add(path.slice('./game/'.length).replace(/\.gz$/, ''));
-      return new Response(readFileSync(new URL(path, base)));
+      const data=readFileSync(new URL(path, base));
+      transferred+=data.length;
+      return new Response(data);
     },
   };
+  if (optimized) {
+    // Node has no browser audio decoder. The mock validates that the
+    // deployed MP3 is requested and decoded at the original sample count.
+    const tracks=JSON.parse(readFileSync(new URL('../web/game/music/index.json',import.meta.url)));
+    globals.OfflineAudioContext=class {
+      constructor(channels,frames,rate) { this.frames=frames; this.rate=rate; assert.equal(channels,1); }
+      async decodeAudioData(encoded) {
+        const [name,track]=Object.entries(tracks).find(([,track])=>track.frames===this.frames);
+        assert.equal(this.rate,track.rate);
+        assert.ok(Buffer.from(encoded).equals(readFileSync(new URL('../web/game/'+track.file,import.meta.url))));
+        const wav=readFileSync(new URL('../web/game/'+name,import.meta.url));
+        const samples=Float32Array.from(wav.subarray(44,44+track.frames),value=>(value-128)/128);
+        return {numberOfChannels:1,sampleRate:this.rate,getChannelData:()=>samples};
+      }
+    };
+  }
   if (offline) {
     runInNewContext('"use strict";\n' + script, globals);
   } else {
@@ -148,47 +193,66 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
   await loaded;
   assert.equal(button.textContent, 'Play', output.textContent);
   assert.equal(button.disabled, false);
+  if (compressed) {
+    assert.deepEqual(requested, new Set(['manifest.json','asset-index.json','image.bin','SPLASH.SMK',
+      'TMSDATA.DAT.part0','TMSDATA.DAT.part10','TMSSOUND.DAT.part0']));
+    assert.ok(transferred < 2*1048576, 'before Play: '+transferred+' bytes');
+  }
   await button.onclick();
   assert.equal(launcher.hidden, true, output.textContent);
+  async function drawWithWait() {
+    draw(time*1000);
+    if (!assetStatus.hidden) {
+      waits++;
+      // Freeze simulated wall time while allowing the gzip stream and
+      // deferred import to complete, then continue the same frame.
+      for (let i=0; !assetStatus.hidden && i<500; i++) {
+        await new Promise(resolve=>setTimeout(resolve,1));
+        draw(time*1000);
+        assert.equal(output.hidden,true,output.textContent);
+      }
+      assert.equal(assetStatus.hidden,true,'asset wait should finish');
+    }
+  }
   for (let step = 0; step < 60 * 54; step++) {
     time = step / 60;
-    draw(time * 1000);
+    await drawWithWait();
     assert.equal(output.hidden, true, output.textContent);
   }
   assert.ok(paints > 300);
   assert.ok(sounds >= 4);
-  function advance(count = 10) {
+  async function advance(count = 10) {
     for (let step = 0; step < count; step++) {
       time += 1 / 60;
-      draw(time * 1000);
+      await drawWithWait();
       assert.equal(output.hidden, true, output.textContent);
     }
   }
   const dialog = () => stage.find(el => el.open);
-  function respond(title, letter) {
+  async function respond(title, letter) {
     const box = dialog();
     assert.equal(box?.['aria-label'], title);
     press(box.find(el => el.tag === 'button' && el.children.some(c => c.textContent === letter)));
-    advance();
+    await advance();
     assert.ok(!stage.contains(box), 'dialog should be gone after ' + title);
   }
-  function click(x, y) {
+  async function click(x, y) {
     const rect = canvas.getBoundingClientRect();
     const point = { clientX: rect.left + (x + 0.5) * rect.width / 640,
       clientY: rect.top + (y + 0.5) * rect.height / 480, isPrimary: true, pointerId: 1, button: 0 };
     canvas.dispatch('pointermove', { ...point, buttons: 0 });
-    advance(2);
+    await advance(2);
     canvas.dispatch('pointerdown', { ...point, buttons: 1 });
-    advance(3);
+    await advance(3);
     canvas.dispatch('pointerup', { ...point, buttons: 0 });
-    advance(80);
+    await advance(80);
   }
 
   // On a browser click, the menu heading loses focus before the command
   // receives its click. This used to dismiss every menu too soon.
   choose('f', 'x');
-  advance();
-  respond('Exit', 'N');
+  await advance();
+  await respond('Exit', 'N');
   assert.equal(launcher.hidden, true);
 
   // Open Help with the keyboard, transfer focus, then leave the window.
@@ -202,7 +266,7 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
 
   async function checkHelp(key, heading) {
     choose('h', key);
-    advance();
+    await advance();
     const help = dialog();
     assert.ok(help);
     for (let i = 0; i < 100 && !help.querySelector('.help-font-3'); i++) {
@@ -210,30 +274,30 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
     }
     assert.equal(help.querySelector('.help-font-3')?.textContent.trim(), heading);
     press(help.querySelector('.win-close'));
-    advance();
+    await advance();
   }
   await checkHelp('c', 'Contents for Treasure MathStorm!');
   await checkHelp('h', 'How to Use Help');
   await checkHelp('s', 'Sign-In');
   await checkHelp('u', 'Customization');
   choose('h', 'a');
-  advance();
-  respond('Treasure MathStorm!', 'C');
+  await advance();
+  await respond('Treasure MathStorm!', 'C');
 
   for (const key of 'Pat') {
     const keyCode = key.toUpperCase().charCodeAt(0);
     doc.defaultView.dispatch('keydown', { key, keyCode });
-    advance(1);
+    await advance(1);
     doc.defaultView.dispatch('keyup', { key, keyCode });
-    advance(2);
+    await advance(2);
   }
   doc.defaultView.dispatch('pagehide');
   assert.equal(local.has(saveKey), false, 'sign-in must not save an unconfirmed name');
-  click(280, 370); // Start Game
+  await click(280, 370); // Start Game
   doc.width = 874.25;
-  click(111, 423); // Continue in the resized game
+  await click(111, 423); // Continue in the resized game
 
-  advance(125); // two seconds of active play, without a page event
+  await advance(125); // two seconds of active play, without a page event
   assert.ok(writes > 0, 'the periodic save should already be in storage');
   const periodic = Buffer.from(local.get(saveKey), 'base64');
   assert.equal(periodic.toString('ascii', 8, 12), 'Pat\0');
@@ -245,12 +309,12 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
     // Confirm both directions, checking that the game updates the checkmark.
     for (const checked of ['true', 'false']) {
       assert.equal(choose('o', command)['aria-checked'], checked);
-      advance();
+      await advance();
       // Audio options ask whether to change the setting, while Hints
       // and Snowbullies ask whether the feature should be enabled.
       const turnOff = (command === 'n' || command === 's') && checked === 'true';
       const before = writes;
-      respond(title, turnOff ? 'N' : 'Y');
+      await respond(title, turnOff ? 'N' : 'Y');
       if (command === 'm') {
         // Hide the tab after the first change and leave the page after the
         // second. Neither should need another animation frame to save.
@@ -274,12 +338,12 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
     g: 'Gold Room', c: 'Crystal Cave', i: 'Icy Gate',
   })) {
     choose('c', key);
-    advance();
-    respond(activity + ' Customization', 'C');
+    await advance();
+    await respond(activity + ' Customization', 'C');
   }
   // See Rank disables itself while the rank screen is displayed.
   choose('f', 's');
-  advance(80);
+  await advance(80);
   function rankDisabled() {
     press(stage.find(el => el.dataset.mnemonic === 'f'));
     const disabled = stage.find(el => el.role === 'menu').find(el => el.dataset.mnemonic === 's').disabled;
@@ -287,24 +351,41 @@ test((offline ? 'TreasureMathstorm.html boots offline' :
     return disabled;
   }
   assert.equal(rankDisabled(), true);
-  click(111, 423);
+  await click(111, 423);
   assert.equal(rankDisabled(), false);
   choose('f', 'n');
-  advance();
-  respond('Start Another Game', 'N');
+  await advance();
+  await respond('Start Another Game', 'N');
   choose('f', 'x');
-  advance();
-  respond('Exit', 'Y');
-  advance(80);
+  await advance();
+  await respond('Exit', 'Y');
+  await advance(80);
   assert.equal(button.textContent, 'Restart');
   const saved = Buffer.from(local.get(saveKey), 'base64');
   assert.equal(saved.length, 8 + 0xa04, 'Exit updates the autosaved player in place');
   assert.equal(saved.readUInt16LE(4), 1);
   assert.equal(saved.toString('ascii', 8, 12), 'Pat\0');
   if (!offline) {
-    const rawManifest = readFileSync(new URL('./game/manifest.json' + (compressed ? '.gz' : ''), base));
-    const manifest = JSON.parse(compressed ? gunzipSync(rawManifest) : rawManifest);
-    assert.deepEqual(requested, new Set(['manifest.json', ...manifest.files, 'image.bin', 'help.json']));
+    assert.ok(requested.has('help.json'));
+    assert.ok(requested.has('OPENING5.SMK'));
+    for (const name of ['CLOSING5.SMK','PARACHUT.SMK','PARANOPZ.SMK']) {
+      assert.ok(!requested.has(name), 'unused ending must remain deferred: '+name);
+    }
+    if (compressed) {
+      assert.ok(waits > 0, 'test should exercise deferred imports');
+      if (optimized) {
+        assert.ok(requested.has('music/789.mp3'));
+        assert.ok(![...requested].some(name=>name.startsWith('789.WAV.part')));
+      } else {
+        assert.ok(requested.has('789.WAV.part0'));
+        assert.ok(!requested.has('music/789.mp3'));
+      }
+      const index = JSON.parse(gunzipSync(readFileSync(new URL('./game/asset-index.json.gz',base))));
+      const animParts = Math.ceil(index.files['TMSANIM.DAT']/index.chunkSize);
+      const requestedAnim = [...requested].filter(name=>name.startsWith('TMSANIM.DAT.part'));
+      assert.ok(requestedAnim.length<animParts,
+        'animation chunks '+requestedAnim.length+'/'+animParts+'; '+[...requested].join(','));
+    }
   }
 });
 }

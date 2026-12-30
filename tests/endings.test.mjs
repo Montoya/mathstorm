@@ -2,43 +2,45 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { startGame } from '../web/game.js';
+import { lazyFixture, resumeFrame } from './lazy-fixture.mjs';
 
 const read = name => readFileSync(new URL('../web/game/' + name, import.meta.url));
 const manifest = JSON.parse(read('manifest.json'));
 const files = new Map(manifest.files.map(name => [name, read(name)]));
 const image = read('image.bin');
 
-function session(storage) {
-  const { host, frame, autosave } = startGame({ manifest, files, image, storage });
+async function session(storage, source) {
+  const active=startGame({ manifest, ...source, image, storage });
+  const { host, autosave } = active;
   let tick = 0;
-  function advance(to, step = 1) {
+  async function advance(to, step = 1) {
     while (tick < to) {
-      frame(tick * 1000 / 60);
+      await resumeFrame(active,tick * 1000 / 60);
       tick += step;
     }
   }
-  function click(time, x, y) {
+  async function click(time, x, y) {
     const point = (y << 16) | x;
-    advance(time);
+    await advance(time);
     host.post(0x200, 0, point);
-    advance(time + 2);
+    await advance(time + 2);
     host.post(0x201, 1, point);
-    advance(time + 5);
+    await advance(time + 5);
     host.post(0x202, 0, point);
   }
-  function type(text) {
+  async function type(text) {
     for (const c of text) {
       const key = c.toUpperCase().charCodeAt(0);
       host.post(0x100, key, 1);
       host.queue.at(-1).input = { ch: c.charCodeAt(0) };
-      advance(tick + 1);
+      await advance(tick + 1);
       host.post(0x101, key, 0xc0000001);
-      advance(tick + 2);
+      await advance(tick + 2);
     }
   }
-  click(20, 300, 250); // skip splash
-  click(85, 300, 250); // skip intro
-  advance(170);
+  await click(20, 300, 250); // skip splash
+  await click(85, 300, 250); // skip intro
+  await advance(170);
   assert.equal(host.read(0x44eb3c), 6);
   return { host, advance, click, type, autosave, now: () => tick };
 }
@@ -72,22 +74,24 @@ for (const [movie, previous, collected, rank, newRank] of [
   ['PARACHUT.SMK', 9, 1, 1, 2],
   ['CLOSING5.SMK', 449, 1, 6, 7],
 ]) {
-  test(movie + ' plays to completion and the returned player keeps their progress after restart', () => {
+  test(movie + ' loads on demand, plays to completion and restores progress', async () => {
     const local = new Map();
     const storage = {
       getItem: key => local.get(key) ?? null,
       setItem: (key, value) => local.set(key, value),
       removeItem: key => local.delete(key),
     };
-    const { host, type, click, advance, autosave, now } = session(storage);
-    type('Pat');
-    click(259, 280, 370); // Start Game
-    click(344, 111, 423); // Continue
-    click(409, 177, 401); // leave the clubhouse
-    click(514, 110, 420); // Continue
-    advance(600);
+    const source=lazyFixture(files);
+    const { host, type, click, advance, autosave, now } = await session(storage,source);
+    await type('Pat');
+    await click(259, 280, 370); // Start Game
+    await click(344, 111, 423); // Continue
+    await click(409, 177, 401); // leave the clubhouse
+    await click(514, 110, 420); // Continue
+    await advance(600);
     assert.equal(host.read(0x44eb3c), 14);
 
+    assert.equal(source.loaded.has(movie),false);
     const opened = [];
     let decoded = 0;
     host.trace = (name, args) => {
@@ -100,19 +104,21 @@ for (const [movie, previous, collected, rank, newRank] of [
     const game = host.read(0x448188);
     // Run at 30 Hz during the descent, waiting for scene 11's Continue prompt.
     while (now() < 6000 && !(host.read(0x44eb3c) === 11 && host.read(game + 4) === 5)) {
-      advance(now() + 2, 2);
+      await advance(now() + 2, 2);
       if (host.read(0x44eb3c) === 10) assert.equal(autosave(), false);
     }
     assert.ok(now() < 6000, 'the return scene never became interactive');
     assert.deepEqual(opened, [movie]);
+    assert.ok(source.loaded.has(movie));
+    for (const name of ['PARANOPZ.SMK','PARACHUT.SMK','CLOSING5.SMK']) if (name!==movie) assert.ok(!source.loaded.has(name));
     assert.equal(decoded, files.get(movie).readUInt32LE(12), 'Smacker frame count');
     checkProgress(host, previous + collected, newRank);
     assert.equal(autosave(), true);
     const record = Buffer.from(local.get('mathstorm:SAVEGAME.TLC'), 'base64').subarray(8 + 20);
     assert.equal(record.readUInt32LE(9 * 4), previous + collected, 'autosaved total');
     assert.equal(record.readUInt32LE(13 * 4), newRank, 'autosaved rank');
-    click(now() + 100, 111, 423);
-    advance(now() + 120);
+    await click(now() + 100, 111, 423);
+    await advance(now() + 120);
     assert.equal(host.read(0x44eb3c), 14);
 
     host.onDialog = (id, dialog) => {
@@ -120,12 +126,12 @@ for (const [movie, previous, collected, rank, newRank] of [
       return 6; // Yes
     };
     host.post(0x111, 3); // File > Exit
-    advance(now() + 90);
+    await advance(now() + 90);
     assert.ok(host.exited);
     assert.ok(local.has('mathstorm:SAVEGAME.TLC'));
-    const restored = session(storage);
-    restored.click(190, 274, 365); // Start Game with the saved player
-    restored.advance(370);
+    const restored = await session(storage,source);
+    await restored.click(190, 274, 365); // Start Game with the saved player
+    await restored.advance(370);
     assert.equal(restored.host.read(0x44eb3c), 14);
     checkProgress(restored.host, previous + collected, newRank);
   });
